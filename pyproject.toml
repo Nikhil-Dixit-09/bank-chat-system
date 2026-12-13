@@ -1,0 +1,25 @@
+[project]
+name = "bank-chat-system"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Nikhil Dixit", email = "nikhil09.dixit@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "openai>=3.68.0",
+    "python-dotenv>=1.2.4",
+]
+
+[project.scripts]
+bank-chat-system = "bank_chat_system:main"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+]
