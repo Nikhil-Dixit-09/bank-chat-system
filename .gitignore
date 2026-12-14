@@ -244,3 +244,9 @@ secrets.*
 Thumbs.db
 *.swp
 .idea/
+
+# Project data stores (generated)
+data/chroma/*
+data/sqlite/*
+!data/chroma/.gitkeep
+!data/sqlite/.gitkeep
