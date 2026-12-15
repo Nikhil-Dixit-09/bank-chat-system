@@ -4,10 +4,7 @@ category: links
 url: www.bank.in/help/site-guide
 ---
 
-# Bank Website Links (dummy)
-
-All URLs are placeholders.
-
+# Bank Website Links
 
 ## Accounts
 

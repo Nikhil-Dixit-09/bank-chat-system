@@ -7,7 +7,7 @@ url: www.bank.in/help/faqs
 # General Customer FAQs
 
 ## How do I check my account balance?
-Log in at www.bank.in/accounts/overview, use the mobile app, or send an SMS "BAL" to 9999-000-111 (dummy) from your registered mobile.
+Log in at www.bank.in/accounts/overview, use the mobile app, or send an SMS "BAL" to 9999-000-111 from your registered mobile.
 
 ## What is my debit card daily limit?
 It depends on your card variant. See www.bank.in/cards/debit/limits.
@@ -22,7 +22,7 @@ Go to www.bank.in/online-banking/change-mobile-number. You can do it via Net Ban
 Visit www.bank.in/loans, pick Personal Loan or Home Loan and click Apply Now.
 
 ## I lost my card. What should I do?
-Block it right away at www.bank.in/cards/block or call 1800-000-1234 (dummy), then order a replacement at www.bank.in/cards/replace.
+Block it right away at www.bank.in/cards/block or call 1800-000-1234, then order a replacement at www.bank.in/cards/replace.
 
 ## How do I contact customer support?
 - Chat or ticket: www.bank.in/support

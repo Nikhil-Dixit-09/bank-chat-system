@@ -8,7 +8,7 @@ url: www.bank.in/cards/manage
 
 ## Block a Card Immediately
 - Online: www.bank.in/cards/block (log in, select the card, choose Block Permanently or Block Temporarily).
-- Phone: call 1800-000-1234 (dummy), available 24x7.
+- Phone: call 1800-000-1234, available 24x7.
 - A temporary block can be reversed at www.bank.in/cards/unblock. A permanent block cannot be reversed.
 
 ## Request a Replacement Card

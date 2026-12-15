@@ -8,7 +8,7 @@ url: www.bank.in/security/report-fraud
 
 ## If You See an Unauthorised Transaction
 Act immediately.
-1. Block your card at www.bank.in/cards/block or call 1800-000-1234 (dummy, 24x7).
+1. Block your card at www.bank.in/cards/block or call 1800-000-1234 (24x7).
 2. Report the transaction at www.bank.in/security/report-fraud.
 3. Do not share any OTP, PIN or CVV with anyone, including someone claiming to be from the bank.
 

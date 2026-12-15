@@ -27,7 +27,7 @@ A transaction on a foreign merchant website counts as international even if you 
 ## Travelling Abroad Checklist
 - Enable international usage and set a limit before you leave.
 - Update your mobile number, since you need to receive OTPs. See www.bank.in/online-banking/change-mobile-number.
-- Keep the 24x7 helpline for blocking a card: 1800-000-1234 (dummy).
+- Keep the 24x7 helpline for blocking a card: 1800-000-1234.
 
 ## Declined Transaction Abroad?
 Check that international usage is on, the amount is within your limit, and the card is not blocked. Troubleshooting guide: www.bank.in/support/card-declined.

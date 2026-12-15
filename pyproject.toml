@@ -10,14 +10,18 @@ requires-python = ">=3.12"
 dependencies = [
     "openai>=3.68.0",
     "python-dotenv>=1.2.4",
+    "chromadb>=1.0.0",
+    "langchain-core>=0.3.0",
+    "langchain-text-splitters>=0.3.0",
+    "langchain-chroma>=0.2.0",
+    "langchain-huggingface>=0.1.0",
+    "sentence-transformers>=3.0.0",
 ]
 
-[project.scripts]
-bank-chat-system = "bank_chat_system:main"
-
-[build-system]
-requires = ["uv_build>=0.13.9,<0.14.0"]
-build-backend = "uv_build"
+[tool.uv]
+# This is an application run from the project root (python scripts/...), not an
+# installable library, so uv should only install the dependencies.
+package = false
 
 [dependency-groups]
 dev = [
