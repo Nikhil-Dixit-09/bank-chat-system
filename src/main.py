@@ -2,7 +2,7 @@ import gradio as gr
 
 from memory import remember_chunks
 from model import call_to_model
-from retriever import get_top_chunks
+from retriever import get_top_chunks, get_vectorstore
 
 
 def chat(message, history, request: gr.Request):
@@ -100,4 +100,5 @@ KEEP_FOCUS_JS = """
 """
 
 if __name__ == "__main__":
+    get_vectorstore()  
     demo.launch(theme=theme, css=CSS, js=KEEP_FOCUS_JS, share=True)

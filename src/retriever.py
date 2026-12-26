@@ -16,8 +16,7 @@ EMBEDDING_MODEL = "BAAI/bge-base-en-v1.5"
 
 TOP_K = 5
 
-
-
+@lru_cache(maxsize=1)
 def get_vectorstore() -> Chroma:
     """Load the embedding model and open the collection (only on the first call)."""
     client = chromadb.PersistentClient(path=str(CHROMA_DIR))
