@@ -1,6 +1,7 @@
 import gradio as gr
 
-from memory import remember_chunks
+from auth import check_login
+from memory import forget_chat, recall_tool_results, remember_chunks
 from model import call_to_model
 from retriever import get_top_chunks, get_vectorstore
 
@@ -10,18 +11,27 @@ def chat(message, history, request: gr.Request):
     print("Current message:", message)
     print("History:", history)
 
+    session_id = request.session_hash if request else "default"
+    # The username comes from the login, and is what the customer data tool looks up.
+    username = request.username if request else None
+
     # Chunks for this question, plus the chunks retrieved earlier in this same chat.
-    # An empty history means a new conversation, so the remembered chunks are dropped.
+    # An empty history means a new conversation, so the remembered chunks and tool results are dropped.
     chunks = remember_chunks(
-        session_id=request.session_hash if request else "default",
+        session_id=session_id,
         chunks=get_top_chunks(message),
         new_conversation=not history,
     )
+    tool_results = recall_tool_results(username, session_id, new_conversation=not history)
     # for rank, (doc, score) in enumerate(chunks, start=1):
     #     print(doc)
 
     # call_to_model yields the reply as it is written; passing it on makes Gradio stream it
-    yield from call_to_model(message, chunks, history)
+    yield from call_to_model(message, chunks, history, username=username, tool_results=tool_results)
+
+
+def forget(request: gr.Request):
+    forget_chat(request.username, request.session_hash)
 
 
 # Same interface as before. Only the colours, fonts and corners are restyled.
@@ -50,6 +60,14 @@ CSS = """
     color: transparent;
 }
 .gradio-container .message { border-radius: 16px !important; line-height: 1.55; }
+#logout-button {
+    position: fixed;
+    top: 12px;
+    right: 16px;
+    z-index: 1000;
+    width: auto;
+    min-width: 0;
+}
 """
 
 demo = gr.ChatInterface(
@@ -57,6 +75,13 @@ demo = gr.ChatInterface(
     title="Bank Chat Assistant",
     description="Ask about loans, card limits, international usage and online banking.",
 )
+
+with demo:
+    # all_session=false signs out only this browser. Gradio's default would also sign out everyone
+    # else using the same username, which for "guest" means every other guest.
+    gr.Button("Log out", link="/logout?all_session=false", elem_id="logout-button", size="sm")
+    # runs when the page goes away: log out, tab closed or refreshed
+    demo.unload(forget)
 
 
 KEEP_FOCUS_JS = """
@@ -101,4 +126,4 @@ KEEP_FOCUS_JS = """
 
 if __name__ == "__main__":
     get_vectorstore()  
-    demo.launch(theme=theme, css=CSS, js=KEEP_FOCUS_JS, share=True)
+    demo.launch(theme=theme, css=CSS, js=KEEP_FOCUS_JS, share=True, auth=check_login)

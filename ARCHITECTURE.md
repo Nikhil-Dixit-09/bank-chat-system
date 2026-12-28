@@ -163,7 +163,7 @@ erDiagram
     CARD_VARIANTS ||--o{ DEBIT_CARDS : "sets maximums for"
 
     CUSTOMERS {
-        int customer_id PK
+        text customer_id PK
         text full_name
         text mobile_number
         text kyc_status

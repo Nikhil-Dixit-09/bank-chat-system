@@ -11,6 +11,12 @@ How it stays small:
 - the prompt gets at most MAX_CONTEXT_CHUNKS chunks, and the store keeps at most MAX_STORED_CHUNKS;
 - a new conversation (empty history) starts with an empty store, and only the most recent
   MAX_SESSIONS chats are kept in memory.
+
+Tool results are remembered the same way, so a tool is called at most once per chat. They hold
+customer data, so they are stored per logged-in user AND chat: the session id is sent by the
+browser, and on its own must never be enough to reach another customer's data.
+
+Both are cleared when the chat's page goes away (log out, tab closed or refreshed).
 """
 
 from collections import OrderedDict
@@ -21,6 +27,30 @@ MAX_SESSIONS = 200        # chats remembered at once
 
 # session id -> OrderedDict(chunk id -> Document), oldest first
 _sessions: "OrderedDict[str, OrderedDict]" = OrderedDict()
+
+# (username, session id) -> {tool name: the tool's result}, oldest first
+_tool_results: "OrderedDict[tuple, dict]" = OrderedDict()
+
+
+def recall_tool_results(username, session_id, new_conversation=False) -> dict:
+    """Return the tool results saved for this user's chat, as {tool name: result}.
+
+    The returned dict is the saved one, so adding a result to it remembers that result.
+    """
+    key = (username, session_id)
+    results = _tool_results.pop(key, None)
+    if results is None or new_conversation:
+        results = {}
+    _tool_results[key] = results
+    while len(_tool_results) > MAX_SESSIONS:
+        _tool_results.popitem(last=False)
+    return results
+
+
+def forget_chat(username, session_id):
+    """Drop everything remembered for one chat: its chunks and its saved tool results."""
+    _sessions.pop(session_id, None)
+    _tool_results.pop((username, session_id), None)
 
 
 def _chunk_key(doc) -> str:
