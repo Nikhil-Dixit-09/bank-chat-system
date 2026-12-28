@@ -41,6 +41,7 @@ uv sync
 
 Create `.env` in the project root. It is ignored by git.
 
+```ini
 CLAUDE_API_KEY=your-api-key
 
 CUSTOMER_1_USERNAME
@@ -114,7 +115,7 @@ data/
 └── sqlite/             bank.db (generated)
 ```
 
-[ARCHITECTURE.md](ARCHITECTURE.md) has diagrams of the design. It was written before the login and the database tools were added.
+[ARCHITECTURE.md](ARCHITECTURE.md) has diagrams of the design.
 
 ## Customer data
 

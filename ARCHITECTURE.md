@@ -1,6 +1,6 @@
 # Bank Chat System: Architecture
 
-A customer-support chatbot for a bank. It answers questions from a markdown **knowledge base** (RAG), streams the answer from **Claude**, and has a **SQLite** layer of customer data that is built but not yet connected to the chat.
+A customer-support chatbot for a bank, behind a login. It answers policy questions from a markdown **knowledge base** (RAG), answers questions about the logged-in customer's own data from a **SQLite** database through two tools, and streams the answer from **Claude**.
 
 > The diagrams are [Mermaid](https://mermaid.js.org/). They render on GitHub and in VS Code with a Mermaid preview extension.
 
@@ -25,20 +25,27 @@ flowchart LR
 
     subgraph ONLINE["ONLINE: answer a chat message (src/)"]
         direction TB
-        UI["Gradio chat UI<br/>src/main.py"]
+        AUTH["auth.py<br/>login whitelist"]
+        UI["main.py<br/>Gradio chat UI"]
         RET["retriever.py<br/>top-K chunk search"]
-        MEM["memory.py<br/>chunks remembered per chat"]
-        MOD["model.py<br/>prompt + streaming call"]
-        UI --> RET --> MEM --> MOD --> UI
+        MEM["memory.py<br/>chunks and tool results per chat"]
+        MOD["model.py<br/>prompt, tool loop, streaming"]
+        TOOLS["tools.py<br/>getCustomerData<br/>cardVariantsTool"]
+        SQL["customer_data.py<br/>card_variants.py<br/>read-only SQL"]
+        AUTH --> UI
+        UI --> RET
+        UI --> MEM
+        UI --> MOD
+        MOD --> TOOLS --> SQL
     end
 
     CLAUDE{{"Claude API<br/>claude-sonnet-5-5"}}
+    USER(("Customer"))
 
+    USER <--> UI
     CH -. "similarity search" .-> RET
+    DB -. "read only" .-> SQL
     MOD <--> CLAUDE
-    DB -. "NOT connected yet:<br/>planned lookup tools" .-> MOD
-
-    USER(("Customer")) <--> UI
 ```
 
 ---
@@ -49,30 +56,38 @@ flowchart LR
 sequenceDiagram
     autonumber
     actor C as Customer
-    participant UI as Gradio UI (main.py)
-    participant R as retriever.py
-    participant V as Chroma + bge-base embeddings
+    participant UI as main.py
+    participant R as retriever.py + Chroma
     participant M as memory.py
     participant P as model.py
     participant L as Claude API
+    participant T as tools.py
+    participant DB as SQLite
 
-    C->>UI: types a question
+    C->>UI: types a question (already logged in)
     UI->>R: get_top_chunks(message)
-    R->>V: embed the question, find the 5 closest chunks
-    V-->>R: chunks + distance scores
-    R-->>UI: [(chunk, score), ...]
-    UI->>M: remember_chunks(session, chunks, new_conversation)
-    Note over M: This question's chunks come first.<br/>Chunks from earlier questions in this chat follow with score = None.<br/>Capped at 20 chunks in the prompt.
-    M-->>UI: chunks for the prompt
-    UI->>P: call_to_model(message, chunks, history)
-    Note over P: System prompt + chunks tagged<br/>"latest question" / "earlier in this conversation"<br/>+ chat history + new message
-    P->>L: chat.completions.create(stream=True)
-    loop every few words
+    R-->>UI: 5 closest chunks with distances
+    UI->>M: remember_chunks() and recall_tool_results()
+    M-->>UI: chunks for the prompt + saved tool results
+    UI->>P: call_to_model(message, chunks, history, username, tool_results)
+    P->>L: prompt + history + tools not used yet (streaming)
+    opt Claude asks for a tool
+        L-->>P: tool call, with no arguments
+        P->>T: run_tool(name, username)
+        T->>DB: parameterised read-only query
+        DB-->>T: rows
+        T-->>P: JSON
+        Note over P: The result is saved for the rest of the chat
+        P->>L: the same messages + tool call + result
+    end
+    loop as the answer is written
         L-->>P: text piece
         P-->>UI: reply so far (yield)
         UI-->>C: answer grows on screen
     end
 ```
+
+One reply can take several rounds of tool calls. `MAX_TOOL_ROUNDS` in `model.py` stops it at 5 API calls.
 
 ---
 
@@ -80,14 +95,13 @@ sequenceDiagram
 
 ```mermaid
 flowchart TB
-    subgraph PROMPT["Messages sent to Claude"]
+    subgraph REQUEST["One request to Claude"]
         direction TB
-        SYS["SYSTEM message<br/>rules: answer only from context, include page links,<br/>never ask for PIN / CVV / OTP, cannot see account data"]
-        CTX["inside the system message: the context block"]
+        SYS["SYSTEM message<br/>1. rules: use only the context and tool results,<br/>include page links, never ask for PIN / CVV / OTP<br/>2. context block with the chunks<br/>3. tools already used in this chat, with their results"]
         HIST["HISTORY: earlier user and assistant messages"]
         NEW["NEW user message"]
-        SYS --- CTX
-        SYS --> HIST --> NEW
+        DEFS["TOOL DEFINITIONS<br/>only the tools not used yet"]
+        SYS --> HIST --> NEW --> DEFS
     end
 
     subgraph CONTEXT["Context block, one numbered document per chunk"]
@@ -97,10 +111,10 @@ flowchart TB
         D3["document 3: retrieved_for = earlier in this conversation"]
     end
 
-    CTX --- CONTEXT
+    SYS --- CONTEXT
 ```
 
-Only the chunk text and its page link are sent. Chunk ids, scores and other metadata stay out of the prompt.
+Only the chunk text and its page link are sent from each chunk. Chunk ids, scores and other metadata stay out of the prompt.
 
 ---
 
@@ -125,29 +139,68 @@ The settings in `src/retriever.py` (collection name, embedding model) **must mat
 
 ---
 
-## 5. Chunk memory (why follow-up questions work)
+## 5. Memory: chunks and tool results
 
-The model only sees what is in the prompt, so facts used in an earlier answer must be sent again.
+The model only sees what is in the prompt, so facts used in an earlier answer must be sent again. `memory.py` keeps two stores in server memory.
+
+### Chunks (why follow-up questions work)
 
 ```mermaid
 flowchart TB
     Q["New question"] --> S["Search Chroma: top 5 chunks"]
-    S --> ST{"Session store<br/>keyed by Gradio session id"}
+    S --> ST{"Chunk store<br/>keyed by Gradio session id"}
     ST --> M1["Add chunks, de-duplicated by chunk_id.<br/>A chunk found again moves to the newest position."]
     M1 --> M2["Prompt = this question's chunks first<br/>then remembered chunks, newest first<br/>up to 20 in total"]
     M2 --> OUT["Sent to the model"]
 
-    N["Empty history = new conversation"] -. "clears the store" .-> ST
     LIM["Limits: 40 chunks per chat, 200 chats in memory"] -. "oldest dropped" .-> ST
 ```
 
-The store lives in server memory, so restarting the app clears it.
+### Tool results (why a tool runs once per chat)
+
+```mermaid
+flowchart TB
+    Q["New question"] --> ST{"Tool result store<br/>keyed by username AND session id"}
+    ST -- "tool already used" --> A["Result is added to the system prompt.<br/>The tool is not offered again."]
+    ST -- "tool not used yet" --> B["Tool is offered to Claude.<br/>If called, it runs and the result is saved."]
+```
+
+The key includes the username because the session id is sent by the browser, and on its own must never reach another customer's data.
+
+### When memory is cleared
+
+| Event | What happens |
+|---|---|
+| New conversation (empty history) | Both stores start empty for that chat |
+| Log out, tab closed or page refreshed | `demo.unload` calls `forget_chat()`, which drops both |
+| More than 200 chats | The least recently used one is dropped |
+| App restart | Everything is gone |
+
+A saved tool result is not refreshed during a chat, so a change in the database is only seen in a new chat.
 
 ---
 
-## 6. SQLite customer data (built, not yet connected to the chat)
+## 6. Login and log out
 
-Built and tested in `notebooks/03_sqlite_customer_data.ipynb`. The knowledge base answers *"what are the rules?"*, this answers *"what are my numbers?"*.
+```mermaid
+flowchart LR
+    V(("Visitor")) --> L["Gradio login page"]
+    L --> C{"auth.py<br/>check_login"}
+    C -- "not in the whitelist" --> L
+    C -- "match" --> CHAT["Chat<br/>request.username = customer id"]
+    CHAT -- "Log out button" --> O["/logout?all_session=false"]
+    O --> L
+```
+
+- The whitelist is five logins from `.env`: `ACC1` to `ACC4` and `guest`. The app does not start if one is missing.
+- The username is the `customer_id` in the database. `guest` has no customer record.
+- `all_session=false` signs out only the browser that clicked, not everyone sharing that username.
+
+---
+
+## 7. SQLite customer data
+
+Built by `notebooks/03_sqlite_customer_data.ipynb`. The knowledge base answers *"what are the rules?"*, this answers *"what are my numbers?"*.
 
 ```mermaid
 erDiagram
@@ -218,29 +271,42 @@ erDiagram
     }
 ```
 
-The notebook already has read-only lookup functions (`get_debit_card_limits`, `get_international_usage`, `get_loan_summary`, and others). They always take a `customer_id` and use fixed, parameterised SQL, so the model never writes SQL.
+Every table except `card_variants` has a `customer_id`.
 
-**Planned wiring**
+### The two tools
 
 ```mermaid
 flowchart LR
-    Q["Customer question"] --> AG["model.py"]
-    AG -- "tool call: get_debit_card_limits(customer_id)" --> T["SQL lookup functions"]
-    T --> DB[("SQLite")]
-    DB --> T --> AG
-    AG -- "policy text" --> RAG["Chroma chunks"]
-    AG --> ANS["Answer = customer's numbers + bank rules + page link"]
+    CL{{"Claude"}} -- "getCustomerData()" --> T["tools.py<br/>run_tool(name, username)"]
+    CL -- "cardVariantsTool()" --> T
+    LOGIN["logged-in username"] --> T
+    T --> CD["customer_data.py<br/>get_customer_details(customer_id)"]
+    T --> CV["card_variants.py<br/>get_card_variants()"]
+    CD --> DB[("SQLite, read only")]
+    CV --> DB
 ```
+
+| Tool | Returns |
+|---|---|
+| `getCustomerData` | The logged-in customer's profile, accounts, debit and credit cards, loans, transfer limits, security settings and service requests. `"found": false` for a guest |
+| `cardVariantsTool` | Every row of `card_variants`: maximum limits and annual fees |
+
+- Neither tool takes arguments. The customer id comes only from the login, never from the chat or from Claude.
+- The SQL is fixed and parameterised, and the database is opened read only.
+- When `getCustomerData` runs, the whole record is sent to the Claude API. The system prompt tells Claude to share only what answers the question.
+
+The notebook also has smaller lookup functions (`get_debit_card_limits`, `get_loan_summary` and others). The app does not use them.
 
 ---
 
-## 7. Project layout
+## 8. Project layout
 
 ```
 bank-chat-system/
+├── README.md                       setup and usage
 ├── ARCHITECTURE.md                 this file
 ├── pyproject.toml                  dependencies (uv)
-├── .env                            CLAUDE_API_KEY, ANTHROPIC_WORKSPACE_ID (never committed)
+├── .env                            API key and logins (never committed)
 ├── data/
 │   ├── knowledge_base/             20 markdown files in 7 folders (loans, cards_and_limits, ...)
 │   ├── chroma/                     vector DB, generated by notebook 02 (gitignored)
@@ -248,19 +314,23 @@ bank-chat-system/
 ├── notebooks/
 │   ├── 01_call_to_claude.ipynb     first API call
 │   ├── 02_ingest_knowledge_base    chunk, embed, store in Chroma
-│   └── 03_sqlite_customer_data     schema, sample customers, lookup functions
+│   └── 03_sqlite_customer_data     schema and sample customers
 └── src/
-    ├── main.py                     entry point: Gradio UI and chat()
+    ├── main.py                     entry point: Gradio UI, chat(), log out
+    ├── auth.py                     login whitelist
+    ├── model.py                    system prompt, Claude call, tool loop
+    ├── tools.py                    tool definitions and run_tool()
+    ├── customer_data.py            one customer's records as JSON
+    ├── card_variants.py            card variant limits as JSON
     ├── retriever.py                search Chroma for the closest chunks
-    ├── memory.py                   remember chunks per chat
-    └── model.py                    system prompt, context formatting, streaming Claude call
+    └── memory.py                   chunks and tool results remembered per chat
 ```
 
 Run it: `uv run python src/main.py`
 
 ---
 
-## 8. Key design decisions
+## 9. Key design decisions
 
 | Decision | Why |
 |---|---|
@@ -270,12 +340,14 @@ Run it: `uv run python src/main.py`
 | Chunks remembered per chat | Earlier answers rest on earlier chunks. Resending them stops the model from looking as if it invented facts. |
 | Chunks tagged by origin | The model knows which material is fresh and which came from earlier turns. |
 | Streaming reply | The answer appears word by word instead of after a long wait. |
-| SQL lookups as fixed functions | The model never writes SQL, and every query is filtered by `customer_id`. |
+| Tools take no arguments | Nothing typed in the chat can change whose data is read. |
+| SQL lookups as fixed functions | The model never writes SQL, and customer queries are filtered by `customer_id`. |
+| Tool results saved per chat | The database is read once, and a used tool is not called again. |
 | Page links in the knowledge base | Answers can point the customer to the exact page, for example `www.bank.in/cards/international/enable`. |
 
 ---
 
-## 9. Status
+## 10. Status
 
 | Part | Status |
 |---|---|
@@ -284,7 +356,11 @@ Run it: `uv run python src/main.py`
 | Chunking and Chroma ingestion | Done (notebook 02) |
 | Retrieval, prompt, chunk memory, streaming | Done |
 | Gradio chat UI | Done |
-| SQLite schema, sample data, lookup functions | Done (notebook 03), **not connected to the chat** |
-| Tool calling so the model can use the SQL lookups | Next |
-| Customer login or identification | Next (the chat does not yet know which customer is asking) |
+| SQLite schema and sample data | Done (notebook 03) |
+| Tool calling for customer data | Done |
+| Login and log out | Done |
 | Query rewriting for follow-ups | Tried and removed for now |
+| Password hashing and a limit on failed logins | Not done: passwords are plain text in `.env` |
+| Today's date in the prompt | Not done: Claude can misjudge expiry dates and time limits |
+| Keeping customer data out of the terminal | Not done: messages and customer records are printed |
+| Actions such as blocking a card | Not done: the database is only read |
