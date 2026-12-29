@@ -1,6 +1,7 @@
 """Everything that talks to Claude: the system prompt, the client and `call_to_model`."""
 
 import os
+from datetime import date
 from functools import lru_cache
 
 from dotenv import load_dotenv
@@ -17,6 +18,8 @@ MAX_TOOL_ROUNDS = 5   # stops a reply from calling tools forever
 
 SYSTEM_PROMPT = """You are the virtual assistant of the Bank's customer support chat. You help customers with loans, \
 debit and credit card limits, international card usage, online banking, account services and security.
+
+Today's date is {today}. Use it for anything that depends on the date, such as due dates, expiry dates and how long ago something happened.
 
 # How to answer
 - Base every factual statement (limits, fees, eligibility, steps, timelines) ONLY on the reference material in \
@@ -129,7 +132,9 @@ def call_to_model(message, chunks, history, username=None, tool_results=None):
     """
     print("Context:", format_context(chunks))
     tool_results = {} if tool_results is None else tool_results
-    system_prompt = SYSTEM_PROMPT.format(context=format_context(chunks)) + format_tool_results(tool_results)
+    today = date.today()     # read on every reply, so a server left running over midnight stays correct
+    system_prompt = SYSTEM_PROMPT.format(today=f"{today:%A}, {today.day} {today:%B %Y}", context=format_context(chunks))
+    system_prompt += format_tool_results(tool_results)
     messages = [{"role": "system", "content": system_prompt}]
 
     # Offer only the tools not used yet. Decided once per reply: the API rejects a request that
@@ -189,7 +194,7 @@ def call_to_model(message, chunks, history, username=None, tool_results=None):
             for c in calls.values():
                 name = c["name"]
                 if name not in tool_results:
-                    print(f"Tool call: {name} (logged in as {username})")
+                    print(f"Tool call: {name}")
                     tool_results[name] = run_tool(name, username)
                 messages.append({"role": "tool", "tool_call_id": c["id"], "content": tool_results[name]})
     except Exception as error:

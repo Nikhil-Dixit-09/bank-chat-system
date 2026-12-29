@@ -8,9 +8,6 @@ from retriever import get_top_chunks, get_vectorstore
 
 def chat(message, history, request: gr.Request):
 
-    print("Current message:", message)
-    print("History:", history)
-
     session_id = request.session_hash if request else "default"
     # The username comes from the login, and is what the customer data tool looks up.
     username = request.username if request else None

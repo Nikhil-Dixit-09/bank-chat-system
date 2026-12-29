@@ -47,7 +47,6 @@ def run_tool(name: str, username: str | None) -> str:
     """
     if name == "getCustomerData":
         # a guest is looked up like anyone else and gets "found": false
-        print("getCustomerData", get_customer_details(username or "guest"))
         return get_customer_details(username or "guest")
     if name == "cardVariantsTool":
         return get_card_variants()

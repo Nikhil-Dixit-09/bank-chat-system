@@ -119,15 +119,4 @@ data/
 
 ## Customer data
 
-- When Claude uses `getCustomerData`, the whole record, including mobile number, email and balances, is sent to the Claude API.
 - Tool results are kept in memory per user and chat, and cleared on log out, tab close or refresh.
-
-## Before using real data
-
-This is a learning project. At least these need to change first:
-
-- Passwords are stored as plain text in `.env`. Store password hashes instead.
-- The app does not limit failed login attempts, and the public link is on by default.
-- Messages, chat history and full customer records are printed to the terminal.
-- A tool result is not refreshed during a chat, so a balance or card status can be out of date until a new chat starts.
-- Claude is not told today's date, so it can misjudge expiry dates and time limits.
