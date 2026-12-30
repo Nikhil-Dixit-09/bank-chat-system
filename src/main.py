@@ -2,11 +2,37 @@ import gradio as gr
 
 from auth import check_login
 from memory import forget_chat, recall_tool_results, remember_chunks
-from model import call_to_model
+from model import call_to_model, message_text
 from retriever import get_top_chunks, get_vectorstore
 
 
+# Longer messages are refused, so that nobody can use up the API limits with huge messages.
+MAX_MESSAGE_WORDS = 1000
+TOO_LONG_REPLY = f"Length of the text cannot exceed {MAX_MESSAGE_WORDS} words."
+
+
+def too_long(text) -> bool:
+    return len(text.split()) > MAX_MESSAGE_WORDS
+
+
+def without_long_messages(history) -> list:
+    """The history without the refused messages and their replies, so they are never sent to Claude."""
+    kept, skipping = [], False
+    for turn in history:
+        if turn.get("role") == "user":
+            skipping = too_long(message_text(turn.get("content")))
+        if not skipping:
+            kept.append(turn)
+    return kept
+
+
 def chat(message, history, request: gr.Request):
+
+    # Checked before anything else, so a long message never reaches the retriever or the model.
+    if too_long(message):
+        yield TOO_LONG_REPLY
+        return
+    history = without_long_messages(history)
 
     session_id = request.session_hash if request else "default"
     # The username comes from the login, and is what the customer data tool looks up.
